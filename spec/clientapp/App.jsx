@@ -1,9 +1,9 @@
 import {Connector, useSubscription} from "mqtt-react-hooks";
 
 function MyComp() {
-	let {message, connectionStatus}=useSubscription("hello/world");
+	let {message, connectionStatus}=useSubscription("localhost:1502/1/400001");
 
-	console.log(message,connectionStatus);
+	console.log(message,String(connectionStatus));
 
 	return (<div>
 		hello: {message?.message}

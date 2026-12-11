@@ -1,10 +1,63 @@
 import {Aedes} from "aedes";
 import {createServer} from "net";
 import {WebSocketServer, createWebSocketStream} from "ws";
+import {ResolvablePromise, pathSplit} from "../utils/js-util.js";
+import ModbusRTU from "modbus-serial";
 
 class TmmqServerRegister {
-	constructor(server) {
+	constructor(server, topic) {
+		this.server=server;
+		this.topic=topic;
+		this.initPromise=this.init();
+	}
 
+	async publish(value) {
+		await new Promise((resolve, reject)=>{
+			this.server.aedes.publish({
+				topic: this.topic,
+				payload: String(value),
+				retain: true
+			},err=>{
+				if (err)
+					reject(err);
+
+				else
+					resolve();
+			});
+		});
+	}
+
+	async init() {
+		let endpoint=this.server.parseTopic(this.topic);
+		this.address=Number(endpoint.address);
+		console.log("init reg: "+JSON.stringify(endpoint));
+		this.modbusClient=new ModbusRTU();
+		await this.modbusClient.connectTCP(endpoint.host,{port: endpoint.port});
+		this.modbusClient.setID(endpoint.deviceId);
+		console.log("connected to remote modbus");
+
+		await this.refresh();
+		console.log("register initialized...");
+
+		this.refreshTimeout=setTimeout(this.handleRefreshTimout,1000);
+	}
+
+	handleRefreshTimout=async ()=>{
+		console.log("refresh timeout...");
+		await this.refresh();
+		this.refreshTimeout=setTimeout(this.handleRefreshTimout,1000);
+	}
+
+	async refresh() {
+		let value;
+
+		if (this.address>=400001) {
+			let holdingRegisterAddress=this.address-400001;
+			let res=await this.modbusClient.readHoldingRegisters(holdingRegisterAddress,1);
+			value=res.data[0];
+		}
+
+		await this.publish(value);
 	}
 }
 
@@ -32,6 +85,27 @@ export default class TmmqServer {
 		this.aedes.authorizeSubscribe=this.handleAuthorizeSubscribe;
 	}
 
+	parseTopic(topic) {
+		let parts=pathSplit(topic);
+		let [host,port]=parts[0].split(":");
+		if (!port)
+			port=502;
+
+		return ({
+			host: host,
+			port: port,
+			deviceId: parts[1],
+			address: parts[2]
+		});
+	}
+
+	aquireRegisterByTopic(topic) {
+		if (!this.registers[topic])
+			this.registers[topic]=new TmmqServerRegister(this, topic);
+
+		return this.registers[topic];
+	}
+
 	handleAuthorizeSubscribe=async (client, subscription, callback)=>{
 		let register=this.aquireRegisterByTopic(subscription.topic);
 		await register.initPromise;
@@ -56,16 +130,16 @@ export default class TmmqServer {
 			})
 		});
 
-	}
+	}*/
 
 	async attachToHttpServer(httpServer) {
 		await this.initPromise;
 		const wss=new WebSocketServer({noServer: true});
 
 		const onUpgrade = (req, socket, head) => {
-			console.log("on upgrade...");
+			//console.log("on upgrade...");
 			const pathname = new URL(req.url, "http://localhost").pathname;
-			console.log("upgrade, pathname="+pathname);
+			//console.log("upgrade, pathname="+pathname);
 
 			if (pathname !== this.pathname) return;
 
