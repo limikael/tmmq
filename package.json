@@ -1,0 +1,24 @@
+{
+  "name": "tmmq",
+  "version": "1.0.0",
+  "description": "",
+  "license": "ISC",
+  "author": "",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "test": "jasmine",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "aedes": "^2.1.0",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "jasmine": "^7.0.0",
+    "mqtt": "^5.17.0",
+    "mqtt-react-hooks": "^3.1.0",
+    "vite": "^8.4.2"
+  }
+}
