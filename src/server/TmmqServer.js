@@ -90,11 +90,11 @@ export default class TmmqServer {
 	async init() {
 		this.aedes=await Aedes.createBroker();
 		this.aedes.authorizeSubscribe=this.handleAuthorizeSubscribe;
-		this.aedes.authorizePublish=this.handleAuthorizePublish;
+		//this.aedes.authorizePublish=this.handleAuthorizePublish;
 		//this.aedes.on("publish",this.handlePublish);
 	}
 
-	handleAuthorizePublish=async (client, packet, callback)=>{
+	/*handleAuthorizePublish=async (client, packet, callback)=>{
 		console.log("authorize publish...");
 	}
 
@@ -103,7 +103,7 @@ export default class TmmqServer {
 			return;
 
 		console.log("*** handle clien publish, topic="+packet.topic);
-	}
+	}*/
 
 	handleAuthorizeSubscribe=async (client, subscription, callback)=>{
 		let register=this.aquireRegisterByTopic(subscription.topic);
