@@ -12,6 +12,10 @@ class TmmqServerRegister {
 	}
 
 	async publish(value) {
+		value=String(value);
+		if (value===this.publishedValue)
+			return;
+
 		await new Promise((resolve, reject)=>{
 			this.server.aedes.publish({
 				topic: this.topic,
@@ -25,6 +29,8 @@ class TmmqServerRegister {
 					resolve();
 			});
 		});
+
+		this.publishedValue=value;
 	}
 
 	async init() {
@@ -54,6 +60,7 @@ class TmmqServerRegister {
 		if (this.address>=400001) {
 			let holdingRegisterAddress=this.address-400001;
 			let res=await this.modbusClient.readHoldingRegisters(holdingRegisterAddress,1);
+			console.log("read holding reg: "+JSON.stringify(res));
 			value=res.data[0];
 		}
 
@@ -62,7 +69,7 @@ class TmmqServerRegister {
 }
 
 export default class TmmqServer {
-	constructor({pathname}) {
+	constructor({pathname}={}) {
 		this.pathname=pathname;
 		if (!this.pathname)
 			this.pathname="/";
@@ -83,6 +90,25 @@ export default class TmmqServer {
 	async init() {
 		this.aedes=await Aedes.createBroker();
 		this.aedes.authorizeSubscribe=this.handleAuthorizeSubscribe;
+		this.aedes.authorizePublish=this.handleAuthorizePublish;
+		//this.aedes.on("publish",this.handlePublish);
+	}
+
+	handleAuthorizePublish=async (client, packet, callback)=>{
+		console.log("authorize publish...");
+	}
+
+	handlePublish=async (packet, client)=>{
+		if (!client)
+			return;
+
+		console.log("*** handle clien publish, topic="+packet.topic);
+	}
+
+	handleAuthorizeSubscribe=async (client, subscription, callback)=>{
+		let register=this.aquireRegisterByTopic(subscription.topic);
+		await register.initPromise;
+	    callback(null, subscription);
 	}
 
 	parseTopic(topic) {
@@ -105,32 +131,6 @@ export default class TmmqServer {
 
 		return this.registers[topic];
 	}
-
-	handleAuthorizeSubscribe=async (client, subscription, callback)=>{
-		let register=this.aquireRegisterByTopic(subscription.topic);
-		await register.initPromise;
-	    callback(null, subscription);
-	}
-
-		/*console.log("subscribe req ",subscription);
-		await new Promise(resolve=>setTimeout(resolve,1000));
-		//console.log("subscribe req waited");
-
-		await new Promise((resolve, reject)=>{
-			this.aedes.publish({
-				topic: subscription.topic,
-				payload: "hello",
-				retain: true
-			},err=>{
-				if (err)
-					reject(err);
-
-				else
-					resolve();
-			})
-		});
-
-	}*/
 
 	async attachToHttpServer(httpServer) {
 		await this.initPromise;

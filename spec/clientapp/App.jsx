@@ -1,12 +1,19 @@
 import {Connector, useSubscription} from "mqtt-react-hooks";
+import {useState} from "react";
 
 function MyComp() {
-	let {message, connectionStatus}=useSubscription("localhost:1502/1/400001");
+	let {message, connectionStatus, client}=useSubscription("localhost:1502/1/400001");
+	let [writeValue, setWriteValue]=useState("");
 
-	console.log(message,String(connectionStatus));
+	async function handleWriteClick() {
+		client.publish("localhost:1502/1/400001",writeValue);
+	}
 
 	return (<div>
-		hello: {message?.message}
+		Status: {String(connectionStatus)}<br/>
+		Value: {message?.message}<br/>
+		Write: <input type="string" value={writeValue} onChange={ev=>setWriteValue(ev.target.value)}/> 
+		<button onClick={handleWriteClick}>Write</button>
 	</div>);
 }
 
