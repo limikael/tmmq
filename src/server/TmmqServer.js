@@ -45,7 +45,6 @@ export default class TmmqServer {
 
 	async listen(port) {
 		await this.aedes.listen();
-
 		this.server=createServer(this.aedes.handle);
 		await new Promise(resolve=>{
 			this.server.listen(port,resolve);
@@ -54,7 +53,6 @@ export default class TmmqServer {
 
 	async attachToHttpServer(httpServer) {
 		await this.aedes.listen();
-
 		this.wss=await aedesAttachToHttpServer(this.aedes,httpServer,{
 			pathname: this.pathname
 		});
