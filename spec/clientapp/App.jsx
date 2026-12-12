@@ -24,7 +24,7 @@ function DeviceComp() {
 	return (
 		<div>
 			Device:<br/>
-			{JSON.stringify(deviceSubscription.message)}
+			{deviceSubscription.message && deviceSubscription.message.message && deviceSubscription.message.message}
 		</div>
 	)
 }

@@ -2,8 +2,10 @@ import ModbusRTU from "modbus-serial";
 import {parseTopic} from "./tmmq-server-util.js";
 import {aedesPublishAsync} from "../utils/aedes-util.js";
 
-export default class TmmqServerDevice {
+export default class TmmqServerDevice extends EventTarget {
 	constructor(server, topic) {
+		super();
+
 		this.server=server;
 		this.topic=topic;
 		this.parsedTopic=parseTopic(this.topic);
@@ -20,6 +22,54 @@ export default class TmmqServerDevice {
 			await this.log("Connection closed by modbus server...");
 			await this.initializeConnectRetry();
 		});
+
+		this.heartbeatTimeout=setTimeout(this.handleHeartbeat,1000);
+		this.refcount=0;
+		this.updateDisposeTimeout();
+	}
+
+	updateDisposeTimeout() {
+		if (this.disposeTimeout) {
+			clearTimeout(this.disposeTimeout);
+			this.disposeTimeout=null;
+		}
+
+		if (!this.refcount)
+			this.disposeTimeout=setTimeout(this.handleDisposeTimeout,1000);
+	}
+
+	handleDisposeTimeout=async ()=>{
+		await this.close();
+	}
+
+	ref() {
+		this.refcount++;
+		//console.log("ref, count="+this.refcount);
+		this.updateDisposeTimeout();
+	}
+
+	unref() {
+		this.refcount--;
+		//console.log("unref, count="+this.refcount);
+		this.updateDisposeTimeout();
+	}
+
+	handleHeartbeat=async ()=>{
+		this.heartbeatTimeout=null;
+
+		try {
+			//await this.log("heartbeat");
+			if (this.modbusClient.isOpen) {
+				let info=await this.modbusClient.readDeviceIdentification(1,0);
+			}
+		}
+
+		catch (e) {
+			console.log("heartbeat failed: "+e.message);
+			await this.log("heartbeat failed: "+e.message);
+		}
+
+		this.heartbeatTimeout=setTimeout(this.handleHeartbeat,1000);
 	}
 
 	async connectAttempt() {
@@ -50,8 +100,8 @@ export default class TmmqServerDevice {
 		}
 
 		catch (e) {
-			console.log("modbus connection failed: "+e.message);
-			await this.log("Modbus connection failed: "+e.message);
+			//console.log("modbus connection failed: "+e.code+" "+e.message);
+			await this.log("Modbus connection failed: "+e.code+" "+e.message);
 			await this.initializeConnectRetry();
 		}
 	}
@@ -65,6 +115,12 @@ export default class TmmqServerDevice {
 
 		await this.log("Waiting to reconnect...");
 		this.connectRetryTimeout=setTimeout(async ()=>{
+			await aedesPublishAsync(this.server.aedes,{
+				topic: this.topic,
+				payload: Buffer.alloc(0),
+				retain: true
+			});
+
 			await this.connectAttempt();
 		},5000);
 	}
@@ -86,12 +142,34 @@ export default class TmmqServerDevice {
 		});
 	}
 
-	close() {
+	async close() {
+		this.closed=true;
+		this.dispatchEvent(new Event("close"));
+		await this.setStatus("");
+		await this.log("Disposing device...");
+		await aedesPublishAsync(this.server.aedes,{
+			topic: this.topic,
+			payload: Buffer.alloc(0),
+			retain: true
+		});
+
 		if (this.connectRetryTimeout) {
 			clearTimeout(this.connectRetryTimeout);
 			this.connectRetryTimeout=null;
 		}
 
-		closed=true;
+		if (this.heartbeatTimeout) {
+			clearTimeout(this.heartbeatTimeout);
+			this.heartbeatTimeout=null;
+		}
+
+		if (this.modbusClient) {
+			await this.log("Disconnecting from modbus server...")
+			//await new Promise(resolve=>this.modbusClient.close(resolve));
+			this.modbusClient.close();
+			this.modbusClient=null;
+		}
+
+		await this.log("Device disposed...");
 	}
 }

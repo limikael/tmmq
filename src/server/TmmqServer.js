@@ -17,6 +17,48 @@ export default class TmmqServer {
 		this.devices=[];
 		this.aedes=new Aedes();
 		this.aedes.authorizeSubscribe=this.handleAuthorizeSubscribe;
+		this.aedes.on("subscribe",this.handleSubscribe);
+		this.aedes.on("unsubscribe",this.handleUnsubscribe);
+	}
+
+	handleSubscribe=(subscriptions, client)=>{
+	    for (let subscription of subscriptions) {
+	        //console.log(client.id, "subscribed to", subscription.topic);
+
+			let topic=parseTopic(subscription.topic);
+			switch (topic.type) {
+				case "device":
+				    let device=this.devices[topic.deviceTopic];
+				    device.ref();
+					break;
+
+				case "log":
+				case "status":
+					break;
+
+				default:
+			}
+	    }
+	}
+
+	handleUnsubscribe=(unsubscriptions, client)=>{
+	    for (let topicString of unsubscriptions) {
+	        //console.log(client.id, "unsubscribed from", topicString);
+
+			let topic=parseTopic(topicString);
+			switch (topic.type) {
+				case "device":
+				    let device=this.devices[topic.deviceTopic];
+				    device.unref();
+					break;
+
+				case "log":
+				case "status":
+					break;
+
+				default:
+			}
+	    }
 	}
 
 	handleAuthorizeSubscribe=async (client, subscription, callback)=>{
@@ -53,8 +95,16 @@ export default class TmmqServer {
 	}
 
 	aquireDeviceByTopic(topic) {
-		if (!this.devices[topic])
-			this.devices[topic]=new TmmqServerDevice(this, topic);
+		if (!this.devices[topic]) {
+			//console.log("creating new device");
+			let device=new TmmqServerDevice(this, topic);
+			device.addEventListener("close",ev=>{
+				//console.log("device done: "+topic);
+				delete this.devices[topic];
+			});
+
+			this.devices[topic]=device;
+		}
 
 		return this.devices[topic];
 	}
