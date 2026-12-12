@@ -23,3 +23,12 @@ export function aedesAttachToHttpServer(aedes, httpServer, options={}) {
 	httpServer.on("upgrade", onUpgrade);
 	return wss;
 }
+
+export function aedesPublishAsync(aedes, packet) {
+    return new Promise((resolve, reject) => {
+        aedes.publish(packet, err => {
+            if (err) reject(err);
+            else resolve();
+        });
+    });
+}

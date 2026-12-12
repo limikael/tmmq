@@ -3,7 +3,9 @@ import {createServer} from "net";
 import {ResolvablePromise, pathSplit} from "../utils/js-util.js";
 import ModbusRTU from "modbus-serial";
 import TmmqServerRegister from "./TmmqServerRegister.js";
+import TmmqServerDevice from "./TmmqServerDevice.js";
 import {aedesAttachToHttpServer} from "../utils/aedes-util.js";
+import {parseTopic} from "./tmmq-server-util.js";
 
 export default class TmmqServer {
 	constructor({pathname}={}) {
@@ -12,28 +14,49 @@ export default class TmmqServer {
 			this.pathname="/";
 
 		this.registers=[];
+		this.devices=[];
 		this.aedes=new Aedes();
 		this.aedes.authorizeSubscribe=this.handleAuthorizeSubscribe;
 	}
 
 	handleAuthorizeSubscribe=async (client, subscription, callback)=>{
-		let register=this.aquireRegisterByTopic(subscription.topic);
-		await register.initPromise;
-	    callback(null, subscription);
+		try {
+			let topic=parseTopic(subscription.topic);
+			switch (topic.type) {
+				case "device":
+				    let device=this.aquireDeviceByTopic(topic.deviceTopic);
+				    await device.connectAttemptPromise;
+				    callback(null, subscription);
+					break;
+
+				case "log":
+				case "status":
+				    callback(null, subscription);
+					break;
+
+				case "register":
+					/*
+						console.log(topic);
+						let register=this.aquireRegisterByTopic(subscription.topic);
+						await register.initPromise;
+					*/
+
+				default:
+					throw new Error("Topic not understood: "+subscription.topic);
+			}
+		}
+
+		catch (e) {
+			console.log("**** unexpected authorize subscribe error: "+e.message);
+			callback(null, null);
+		}
 	}
 
-	parseTopic(topic) {
-		let parts=pathSplit(topic);
-		let [host,port]=parts[0].split(":");
-		if (!port)
-			port=502;
+	aquireDeviceByTopic(topic) {
+		if (!this.devices[topic])
+			this.devices[topic]=new TmmqServerDevice(this, topic);
 
-		return ({
-			host: host,
-			port: port,
-			deviceId: parts[1],
-			address: parts[2]
-		});
+		return this.devices[topic];
 	}
 
 	aquireRegisterByTopic(topic) {
