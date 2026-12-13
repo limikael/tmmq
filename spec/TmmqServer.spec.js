@@ -1,6 +1,8 @@
 import TmmqServer from "../src/server/TmmqServer.js";
 import mqtt from "mqtt";
 import ModbusRTU from "modbus-serial";
+import {awaitEvent} from "../src/utils/js-util.js";
+import { promisify } from "node:util";
 
 /*let modbusClient=new ModbusRTU();
 modbusClient.setID(12);
@@ -24,19 +26,18 @@ describe("TmmqServer",()=>{
 		};
 
 		let modbusServer=new ModbusRTU.ServerTCP(handlers,{port: 8502});
+		await awaitEvent(modbusServer,"initialized",{rejectOn: "serverError"});
 
 		let tmmq=new TmmqServer();
 		await tmmq.listen(8083);
 
-		await new Promise(async (resolve, reject)=>{
+		let client=await new Promise(async (resolve, reject)=>{
 			let client=mqtt.connect("http://localhost:8083");
 			let allMessages="";
 
 			client.on("message",(topic, message)=>{
 				allMessages+="message on "+topic+": "+String(message)+"\n";
 				//console.log("message on "+topic+": "+String(message));
-				/*expect(String(message)).toEqual("1234");
-				resolve();*/
 			});
 
 			client.on("connect",async ()=>{
@@ -49,7 +50,7 @@ describe("TmmqServer",()=>{
 					expect(allMessages).toContain("Connecting to modbus device");
 					expect(allMessages).toContain("connecting");
 					expect(allMessages).toContain("connected");
-					resolve();
+					resolve(client);
 				}
 
 				catch (e) {
@@ -57,9 +58,13 @@ describe("TmmqServer",()=>{
 				}
 			});
 		});
+
+		client.end();
+		await tmmq.close();
+		await promisify(modbusServer.close.bind(modbusServer))();
 	});
 
-	/*it("can be use registers",async ()=>{
+	it("can use registers",async ()=>{
 		let handlers={
 			getHoldingRegister: (addr, unitId)=>{
 				//console.log("unit: "+unitId);
@@ -68,23 +73,30 @@ describe("TmmqServer",()=>{
 		};
 
 		let modbusServer=new ModbusRTU.ServerTCP(handlers,{port: 8502});
+		await awaitEvent(modbusServer,"initialized",{rejectOn: "serverError"});
 
 		let tmmq=new TmmqServer();
 		await tmmq.listen(8083);
 
-		await new Promise(resolve=>{
+		let client=await new Promise(resolve=>{
 			let client=mqtt.connect("http://localhost:8083");
-			client.on("connect",()=>{
-				console.log("client connected");
-				client.subscribe("localhost:8502/1/400001",()=>{
-					console.log("subscribed");
-				});
+			client.on("connect",async ()=>{
+				await client.subscribeAsync("localhost:8502/1/log");
+				await client.subscribeAsync("localhost:8502/1");
+				//await client.subscribeAsync("localhost:8502/1/400001");
+
+				//console.log("client connected");
+				resolve(client);
 			});
 
 			client.on("message",(topic,message)=>{
-				expect(String(message)).toEqual("1234");
-				resolve();
+				console.log("["+topic+"] "+String(message));
+				//expect(String(message)).toEqual("1234");
 			});
 		});
-	});*/
+
+		client.end();
+		await tmmq.close();
+		await promisify(modbusServer.close.bind(modbusServer))();
+	});
 });

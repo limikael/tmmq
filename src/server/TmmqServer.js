@@ -77,11 +77,10 @@ export default class TmmqServer {
 					break;
 
 				case "register":
-					/*
-						console.log(topic);
-						let register=this.aquireRegisterByTopic(subscription.topic);
-						await register.initPromise;
-					*/
+					let register=this.aquireRegisterByTopic(subscription.topic);
+					await register.initPromise;
+				    callback(null, subscription);
+					break;
 
 				default:
 					throw new Error("Topic not understood: "+subscription.topic);
@@ -110,8 +109,11 @@ export default class TmmqServer {
 	}
 
 	aquireRegisterByTopic(topic) {
-		if (!this.registers[topic])
+		console.log("register topic: "+topic);
+
+		if (!this.registers[topic]) {
 			this.registers[topic]=new TmmqServerRegister(this, topic);
+		}
 
 		return this.registers[topic];
 	}
@@ -119,8 +121,12 @@ export default class TmmqServer {
 	async listen(port) {
 		await this.aedes.listen();
 		this.server=createServer(this.aedes.handle);
-		await new Promise(resolve=>{
-			this.server.listen(port,resolve);
+		await new Promise((resolve, reject)=>{
+			this.server.once("error", reject);
+			this.server.listen(port,()=>{
+				this.server.removeListener("error", reject);
+				resolve();
+			});
 		});
 	}
 
@@ -129,5 +135,18 @@ export default class TmmqServer {
 		this.wss=await aedesAttachToHttpServer(this.aedes,httpServer,{
 			pathname: this.pathname
 		});
+	}
+
+	async close() {
+		if (this.server) {
+			await new Promise((resolve, reject)=>{
+				this.server.close(err=>{
+					if (err)
+						reject(err);
+
+					resolve();
+				});
+			})
+		}
 	}
 }
