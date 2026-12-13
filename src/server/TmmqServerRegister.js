@@ -10,7 +10,7 @@ export default class TmmqServerRegister extends EventTarget {
 		this.topic=topic;
 		this.parsedTopic=parseTopic(this.topic);
 		this.refcount=0;
-		this.refreshTimeout=setTimeout(this.handleRefreshTimeout,1000);
+		this.refreshTimeout=setTimeout(this.handleRefreshTimeout,100);
 		this.device.ref();
 		this.updateDisposeTimeout();
 		this.publishedValue="";
@@ -37,7 +37,7 @@ export default class TmmqServerRegister extends EventTarget {
 
 		if (!this.closed) {
 			//console.log("setting new refersh tieout");
-			this.refreshTimeout=setTimeout(this.handleRefreshTimeout,1000);
+			this.refreshTimeout=setTimeout(this.handleRefreshTimeout,100);
 		}
 	}
 
@@ -52,12 +52,15 @@ export default class TmmqServerRegister extends EventTarget {
 				});
 				//console.log("+ holding regs read");
 
-				this.publishedValue=String(res.data[0]);
-				await aedesPublishAsync(this.server.aedes,{
-					topic: this.topic,
-					payload: String(res.data[0]),
-	 				retain: true
-	 			});
+				let newValue=String(res.data[0]);
+				if (newValue!==this.publishedValue) {
+					this.publishedValue=newValue
+					await aedesPublishAsync(this.server.aedes,{
+						topic: this.topic,
+						payload: newValue,
+		 				retain: true
+		 			});
+				}
 			}
 		}
 
