@@ -16,9 +16,40 @@ export default class TmmqServer {
 		this.registers=[];
 		this.devices=[];
 		this.aedes=new Aedes();
-		this.aedes.authorizeSubscribe=this.handleAuthorizeSubscribe;
+		//this.aedes.authorizeSubscribe=this.handleAuthorizeSubscribe;
 		this.aedes.on("subscribe",this.handleSubscribe);
 		this.aedes.on("unsubscribe",this.handleUnsubscribe);
+		this.aedes.authorizePublish=this.handleAuthorizePublish;
+	}
+
+	handleAuthorizePublish=async (client, packet, callback)=>{
+	    if (!client)
+    	    return callback(null);
+
+    	try {
+	    	let topic=parseTopic(packet.topic);
+			switch (topic.type) {
+				case "register":
+				    let register=this.aquireRegisterByTopic(topic.registerTopic);
+				    let device=this.aquireDeviceByTopic(topic.deviceTopic);
+				    try {
+					    await register.write(packet.payload);
+				    }
+
+				    catch (e) {
+				    	await device.log("Error writing register: "+e.message)
+				    }
+				    packet.payload=Buffer.from(register.publishedValue);
+					break;
+			}
+
+	    	callback(null);
+    	}
+
+    	catch (e) {
+    		console.log("publish error... ",e);
+    		callback(e);
+    	}
 	}
 
 	handleSubscribe=(subscriptions, client)=>{
@@ -28,8 +59,13 @@ export default class TmmqServer {
 			let topic=parseTopic(subscription.topic);
 			switch (topic.type) {
 				case "device":
-				    let device=this.devices[topic.deviceTopic];
+				    let device=this.aquireDeviceByTopic(topic.deviceTopic);
 				    device.ref();
+					break;
+
+				case "register":
+				    let register=this.aquireRegisterByTopic(topic.registerTopic);
+				    register.ref();
 					break;
 
 				case "log":
@@ -48,8 +84,13 @@ export default class TmmqServer {
 			let topic=parseTopic(topicString);
 			switch (topic.type) {
 				case "device":
-				    let device=this.devices[topic.deviceTopic];
+				    let device=this.aquireDeviceByTopic(topic.deviceTopic);
 				    device.unref();
+					break;
+
+				case "register":
+				    let register=this.aquireRegisterByTopic(topic.registerTopic);
+				    register.unref();
 					break;
 
 				case "log":
@@ -59,38 +100,6 @@ export default class TmmqServer {
 				default:
 			}
 	    }
-	}
-
-	handleAuthorizeSubscribe=async (client, subscription, callback)=>{
-		try {
-			let topic=parseTopic(subscription.topic);
-			switch (topic.type) {
-				case "device":
-				    let device=this.aquireDeviceByTopic(topic.deviceTopic);
-				    await device.connectAttemptPromise;
-				    callback(null, subscription);
-					break;
-
-				case "log":
-				case "status":
-				    callback(null, subscription);
-					break;
-
-				case "register":
-					let register=this.aquireRegisterByTopic(subscription.topic);
-					await register.initPromise;
-				    callback(null, subscription);
-					break;
-
-				default:
-					throw new Error("Topic not understood: "+subscription.topic);
-			}
-		}
-
-		catch (e) {
-			console.log("**** unexpected authorize subscribe error: "+e.message);
-			callback(null, null);
-		}
 	}
 
 	aquireDeviceByTopic(topic) {
@@ -108,14 +117,21 @@ export default class TmmqServer {
 		return this.devices[topic];
 	}
 
-	aquireRegisterByTopic(topic) {
-		console.log("register topic: "+topic);
+	aquireRegisterByTopic(topicString) {
+		//console.log("register topic: "+topicString);
+		let topic=parseTopic(topicString);
 
-		if (!this.registers[topic]) {
-			this.registers[topic]=new TmmqServerRegister(this, topic);
+		if (!this.registers[topicString]) {
+			let device=this.aquireDeviceByTopic(topic.deviceTopic);
+			let register=new TmmqServerRegister(this,device,topicString);
+			register.addEventListener("close",ev=>{
+				//console.log("reg done: "+topicString);
+				delete this.registers[topicString];
+			});
+			this.registers[topicString]=register;
 		}
 
-		return this.registers[topic];
+		return this.registers[topicString];
 	}
 
 	async listen(port) {

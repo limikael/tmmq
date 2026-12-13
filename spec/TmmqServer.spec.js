@@ -31,13 +31,18 @@ describe("TmmqServer",()=>{
 		let tmmq=new TmmqServer();
 		await tmmq.listen(8083);
 
+		let allMessages="";
+		let messageCount=0;
 		let client=await new Promise(async (resolve, reject)=>{
 			let client=mqtt.connect("http://localhost:8083");
-			let allMessages="";
 
 			client.on("message",(topic, message)=>{
 				allMessages+="message on "+topic+": "+String(message)+"\n";
+				messageCount++;
 				//console.log("message on "+topic+": "+String(message));
+
+				if (messageCount==4)
+					resolve(client);
 			});
 
 			client.on("connect",async ()=>{
@@ -46,11 +51,6 @@ describe("TmmqServer",()=>{
 					await client.subscribeAsync("localhost:8502/1/status");
 					await client.subscribeAsync("localhost:8502/1");
 					//console.log("subscribed...");
-					//console.log(allMessages);
-					expect(allMessages).toContain("Connecting to modbus device");
-					expect(allMessages).toContain("connecting");
-					expect(allMessages).toContain("connected");
-					resolve(client);
 				}
 
 				catch (e) {
@@ -58,6 +58,10 @@ describe("TmmqServer",()=>{
 				}
 			});
 		});
+
+		expect(allMessages).toContain("Connecting to modbus device");
+		expect(allMessages).toContain("connecting");
+		expect(allMessages).toContain("connected");
 
 		client.end();
 		await tmmq.close();
@@ -90,7 +94,7 @@ describe("TmmqServer",()=>{
 			});
 
 			client.on("message",(topic,message)=>{
-				console.log("["+topic+"] "+String(message));
+				//console.log("["+topic+"] "+String(message));
 				//expect(String(message)).toEqual("1234");
 			});
 		});

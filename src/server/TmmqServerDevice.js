@@ -1,6 +1,7 @@
 import ModbusRTU from "modbus-serial";
 import {parseTopic} from "./tmmq-server-util.js";
 import {aedesPublishAsync} from "../utils/aedes-util.js";
+import Semaphore from "../utils/Semaphore.js";
 
 export default class TmmqServerDevice extends EventTarget {
 	constructor(server, topic) {
@@ -11,8 +12,10 @@ export default class TmmqServerDevice extends EventTarget {
 		this.parsedTopic=parseTopic(this.topic);
 		this.modbusClient=new ModbusRTU();
 		this.modbusClient.setID(this.parsedTopic.deviceId);
+		//this.modbusClient.setTimeout(1000);
 		this.connectAttemptPromise=this.connectAttempt();
 		this.closed=false;
+		this.semaphore=new Semaphore();
 
 		this.modbusClient.on("error",err=>{
 			console.log("modbus error: ",err);
@@ -26,6 +29,10 @@ export default class TmmqServerDevice extends EventTarget {
 		this.heartbeatTimeout=setTimeout(this.handleHeartbeat,1000);
 		this.refcount=0;
 		this.updateDisposeTimeout();
+	}
+
+	async critical(fn) {
+		return await this.semaphore.critical(fn);
 	}
 
 	updateDisposeTimeout() {
@@ -60,7 +67,9 @@ export default class TmmqServerDevice extends EventTarget {
 		try {
 			//await this.log("heartbeat");
 			if (this.modbusClient.isOpen) {
-				let info=await this.modbusClient.readDeviceIdentification(1,0);
+				await this.critical(async ()=>{
+					let info=await this.modbusClient.readDeviceIdentification(1,0);
+				});
 			}
 		}
 
@@ -78,7 +87,11 @@ export default class TmmqServerDevice extends EventTarget {
 			await this.setStatus("connecting");
 
 			await this.modbusClient.connectTCP(this.parsedTopic.host,{port: this.parsedTopic.port});
-			let info=await this.modbusClient.readDeviceIdentification(1, 0);
+			let info=await this.critical(async ()=>{
+				return await this.modbusClient.readDeviceIdentification(1, 0);
+			});
+			//console.log(info);
+
 			let payload={
 				VendorName: info.data[0],
 				ProductCode: info.data[1],

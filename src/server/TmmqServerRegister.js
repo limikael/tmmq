@@ -1,65 +1,106 @@
-import ModbusRTU from "modbus-serial";
+import {parseTopic} from "./tmmq-server-util.js";
+import {aedesPublishAsync} from "../utils/aedes-util.js";
 
-export default class TmmqServerRegister {
-	constructor(server, topic) {
+export default class TmmqServerRegister extends EventTarget {
+	constructor(server, device, topic) {
+		super();
+
 		this.server=server;
+		this.device=device;
 		this.topic=topic;
-		this.initPromise=this.init();
+		this.parsedTopic=parseTopic(this.topic);
+		this.refcount=0;
+		this.refreshTimeout=setTimeout(this.handleRefreshTimeout,1000);
+		this.device.ref();
+		this.updateDisposeTimeout();
+		this.publishedValue="";
 	}
 
-	async publish(value) {
-		value=String(value);
-		if (value===this.publishedValue)
-			return;
-
-		await new Promise((resolve, reject)=>{
-			this.server.aedes.publish({
-				topic: this.topic,
-				payload: String(value),
-				retain: true
-			},err=>{
-				if (err)
-					reject(err);
-
-				else
-					resolve();
+	async write(data) {
+		let address=Number(this.parsedTopic.register);
+		if (address>=400001) {
+			await this.device.critical(async ()=>{
+				await this.device.modbusClient.writeRegister(address-400001,String(Number(data)));
+				let res=await this.device.modbusClient.readHoldingRegisters(address-400001,1);
+				this.publishedValue=String(res.data[0]);
 			});
-		});
-
-		this.publishedValue=value;
+		}
 	}
 
-	async init() {
-		let endpoint=this.server.parseTopic(this.topic);
-		this.address=Number(endpoint.address);
-		console.log("init reg: "+JSON.stringify(endpoint));
-		this.modbusClient=new ModbusRTU();
-		await this.modbusClient.connectTCP(endpoint.host,{port: endpoint.port});
-		this.modbusClient.setID(endpoint.deviceId);
-		console.log("connected to remote modbus");
+	handleRefreshTimeout=async ()=>{
+		this.refreshTimeout=null;
 
-		await this.refresh();
-		console.log("register initialized...");
+		if (this.device.status=="connected" &&
+				this.device.modbusClient.isOpen) {
+			await this.refresh();
+		}
 
-		this.refreshTimeout=setTimeout(this.handleRefreshTimout,1000);
-	}
-
-	handleRefreshTimout=async ()=>{
-		console.log("refresh timeout...");
-		await this.refresh();
-		this.refreshTimeout=setTimeout(this.handleRefreshTimout,1000);
+		if (!this.closed) {
+			//console.log("setting new refersh tieout");
+			this.refreshTimeout=setTimeout(this.handleRefreshTimeout,1000);
+		}
 	}
 
 	async refresh() {
-		let value;
+		//console.log("refersh...");
+		try {
+			let address=Number(this.parsedTopic.register);
+			if (address>=400001) {
+				//console.log("- reading holding reg");
+				let res=await this.device.critical(async ()=>{
+					return await this.device.modbusClient.readHoldingRegisters(address-400001,1);
+				});
+				//console.log("+ holding regs read");
 
-		if (this.address>=400001) {
-			let holdingRegisterAddress=this.address-400001;
-			let res=await this.modbusClient.readHoldingRegisters(holdingRegisterAddress,1);
-			console.log("read holding reg: "+JSON.stringify(res));
-			value=res.data[0];
+				this.publishedValue=String(res.data[0]);
+				await aedesPublishAsync(this.server.aedes,{
+					topic: this.topic,
+					payload: String(res.data[0]),
+	 				retain: true
+	 			});
+			}
 		}
 
-		await this.publish(value);
+		catch (e) {
+			await this.device.log("Error refreshing register: "+e.message);
+		}
+	}
+
+	ref() {
+		this.refcount++;
+		//this.device.ref();
+		//console.log("ref, count="+this.refcount);
+		this.updateDisposeTimeout();
+	}
+
+	unref() {
+		this.refcount--;
+		//this.device.unref();
+		//console.log("unref, count="+this.refcount);
+		this.updateDisposeTimeout();
+	}
+
+	updateDisposeTimeout() {
+		if (this.disposeTimeout) {
+			clearTimeout(this.disposeTimeout);
+			this.disposeTimeout=null;
+		}
+
+		if (!this.refcount)
+			this.disposeTimeout=setTimeout(this.handleDisposeTimeout,1000);
+	}
+
+	handleDisposeTimeout=async ()=>{
+		await this.close();
+	}
+
+	async close() {
+		if (this.refreshTimeout) {
+			clearTimeout(this.refreshTimeout);
+			this.refreshTimeout=null;
+		}
+		this.closed=true;
+		this.dispatchEvent(new Event("close"));
+		this.device.unref();
 	}
 }

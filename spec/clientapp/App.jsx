@@ -1,4 +1,4 @@
-import {Connector, useSubscription} from "mqtt-react-hooks";
+import {Connector, useSubscription, useMqttState} from "mqtt-react-hooks";
 import {useState} from "react";
 import {useEventSubscription} from "./mqtt-react-hooks-util.js";
 
@@ -19,12 +19,27 @@ import {useEventSubscription} from "./mqtt-react-hooks-util.js";
 }*/
 
 function DeviceComp() {
+	let {client}=useMqttState();
 	let deviceSubscription=useSubscription("localhost:1502/1");
+	let registerSubscription=useSubscription("localhost:1502/1/400001");
+	let [writeData, setWriteData]=useState("");
+
+	async function handleWriteClick() {
+		console.log("writing: "+writeData);
+		await client.publishAsync("localhost:1502/1/400001",writeData,{qos: 1});
+	}
 
 	return (
 		<div>
-			Device:<br/>
-			{deviceSubscription.message && deviceSubscription.message.message && deviceSubscription.message.message}
+			Device:
+			{deviceSubscription.message && deviceSubscription.message.message}<br/>
+
+			Register:
+			{registerSubscription.message && registerSubscription.message.message}<br/>
+
+			Write:
+			<input type="text" value={writeData} onChange={ev=>setWriteData(ev.target.value)}/>
+			<button onClick={handleWriteClick}>Write</button>
 		</div>
 	)
 }
@@ -33,6 +48,7 @@ function MyComp() {
 	//let deviceSubscription=useSubscription("localhost:1502/1");
 //		Device: {JSON.stringify(deviceSubscription.message)}<br/>
 
+	let mqttState=useMqttState();
 	let deviceStatusSubscription=useSubscription("localhost:1502/1/status");
 	let [connect,setConnect]=useState(false);
 	useEventSubscription("localhost:1502/1/log",message=>{
@@ -40,7 +56,8 @@ function MyComp() {
 	});
 
 	return (<div>
-		Status: {deviceStatusSubscription.message?.message}<br/>
+		Mqtt Status: {mqttState.connectionStatus}<br/>
+		Device Status: {deviceStatusSubscription.message?.message}<br/>
 		Connect: <input type="checkbox" checked={connect} onChange={ev=>setConnect(ev.target.checked)}/><br/>
 		{connect && <>
 			<DeviceComp/>
